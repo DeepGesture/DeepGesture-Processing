@@ -4,247 +4,322 @@ import librosa
 import os
 
 
-def mel(f):
-    return 2595. * np.log10(1. + f / 700.)
+def frequency_to_mel(frequency):
+    """Convert frequency in Hz to mel scale."""
+    return 2595. * np.log10(1. + frequency / 700.)
 
 
-def melinv(m):
-    return 700. * (np.power(10., m / 2595.) - 1.)
+def mel_to_frequency(mel):
+    """Convert mel scale to frequency in Hz."""
+    return 700. * (np.power(10., mel / 2595.) - 1.)
 
 
-def s2dctmat(nfilt, ncep, freqstep):
+def sphinx_dct_matrix(num_filters, num_cepstral, frequency_step):
     """Return the 'legacy' not-quite-DCT matrix used by Sphinx"""
-    melcos = np.empty((ncep, nfilt), 'double')
-    for i in range(0, ncep):
-        freq = np.pi * float(i) / nfilt
-        melcos[i] = np.cos(freq * np.arange(0.5, float(nfilt) + 0.5, 1.0, 'double'))
-    melcos[:, 0] = melcos[:, 0] * 0.5
-    return melcos
+    mel_cosine = np.empty((num_cepstral, num_filters), 'double')
+    for cepstral_index in range(0, num_cepstral):
+        frequency = np.pi * float(cepstral_index) / num_filters
+        mel_cosine[cepstral_index] = np.cos(
+            frequency * np.arange(0.5, float(num_filters) + 0.5, 1.0, 'double')
+        )
+    mel_cosine[:, 0] = mel_cosine[:, 0] * 0.5
+    return mel_cosine
 
 
-def logspec2s2mfc(logspec, ncep=13):
+def log_spectrum_to_mfcc(log_spectrum, num_cepstral=13):
     """Convert log-power-spectrum bins to MFCC using the 'legacy'
     Sphinx transform"""
-    nframes, nfilt = logspec.shape
-    melcos = s2dctmat(nfilt, ncep, 1. / nfilt)
-    return np.dot(logspec, melcos.T) / nfilt
+    num_frames, num_filters = log_spectrum.shape
+    mel_cosine = sphinx_dct_matrix(num_filters, num_cepstral, 1. / num_filters)
+    return np.dot(log_spectrum, mel_cosine.T) / num_filters
 
 
-def dctmat(N, K, freqstep, orthogonalize=True):
-    """Return the orthogonal DCT-II/DCT-III matrix of size NxK.
-    For computing or inverting MFCCs, N is the number of
-    log-power-spectrum bins while K is the number of cepstra."""
-    cosmat = np.zeros((N, K), 'double')
-    for n in range(0, N):
-        for k in range(0, K):
-            cosmat[n, k] = np.cos(freqstep * (n + 0.5) * k)
+def discrete_cosine_transform_matrix(num_bins, num_coefficients, frequency_step, orthogonalize=True):
+    """Return the orthogonal DCT-II/DCT-III matrix of size num_bins x num_coefficients.
+    For computing or inverting MFCCs, num_bins is the number of
+    log-power-spectrum bins while num_coefficients is the number of cepstra."""
+    cosine_matrix = np.zeros((num_bins, num_coefficients), 'double')
+    for bin_index in range(0, num_bins):
+        for coefficient_index in range(0, num_coefficients):
+            cosine_matrix[bin_index, coefficient_index] = np.cos(
+                frequency_step * (bin_index + 0.5) * coefficient_index
+            )
     if orthogonalize:
-        cosmat[:, 0] = cosmat[:, 0] * 1. / np.sqrt(2)
-    return cosmat
+        cosine_matrix[:, 0] = cosine_matrix[:, 0] * 1. / np.sqrt(2)
+    return cosine_matrix
 
 
-def dct(input, K=13):
+def discrete_cosine_transform(input_data, num_coefficients=13):
     """Convert log-power-spectrum to MFCC using the orthogonal DCT-II"""
-    nframes, N = input.shape
-    freqstep = np.pi / N
-    cosmat = dctmat(N, K, freqstep)
-    return np.dot(input, cosmat) * np.sqrt(2.0 / N)
+    num_frames, num_bins = input_data.shape
+    frequency_step = np.pi / num_bins
+    cosine_matrix = discrete_cosine_transform_matrix(num_bins, num_coefficients, frequency_step)
+    return np.dot(input_data, cosine_matrix) * np.sqrt(2.0 / num_bins)
 
 
-def dct2(input, K=13):
+def discrete_cosine_transform_normalized(input_data, num_coefficients=13):
     """Convert log-power-spectrum to MFCC using the normalized DCT-II"""
-    nframes, N = input.shape
-    freqstep = np.pi / N
-    cosmat = dctmat(N, K, freqstep, False)
-    return np.dot(input, cosmat) * (2.0 / N)
+    num_frames, num_bins = input_data.shape
+    frequency_step = np.pi / num_bins
+    cosine_matrix = discrete_cosine_transform_matrix(num_bins, num_coefficients, frequency_step, False)
+    return np.dot(input_data, cosine_matrix) * (2.0 / num_bins)
 
 
-def idct(input, K=40):
+def inverse_discrete_cosine_transform(input_data, num_bins=40):
     """Convert MFCC to log-power-spectrum using the orthogonal DCT-III"""
-    nframes, N = input.shape
-    freqstep = np.pi / K
-    cosmat = dctmat(K, N, freqstep).T
-    return np.dot(input, cosmat) * np.sqrt(2.0 / K)
+    num_frames, num_coefficients = input_data.shape
+    frequency_step = np.pi / num_bins
+    cosine_matrix = discrete_cosine_transform_matrix(num_bins, num_coefficients, frequency_step).T
+    return np.dot(input_data, cosine_matrix) * np.sqrt(2.0 / num_bins)
 
 
-def dct3(input, K=40):
+def discrete_cosine_transform_type3(input_data, num_bins=40):
     """Convert MFCC to log-power-spectrum using the unnormalized DCT-III"""
-    nframes, N = input.shape
-    freqstep = np.pi / K
-    cosmat = dctmat(K, N, freqstep, False)
-    cosmat[:, 0] = cosmat[:, 0] * 0.5
-    return np.dot(input, cosmat.T)
+    num_frames, num_coefficients = input_data.shape
+    frequency_step = np.pi / num_bins
+    cosine_matrix = discrete_cosine_transform_matrix(num_bins, num_coefficients, frequency_step, False)
+    cosine_matrix[:, 0] = cosine_matrix[:, 0] * 0.5
+    return np.dot(input_data, cosine_matrix.T)
 
 
 class SpeechProcessor(object):
-    def __init__(self, nfilt=40, ncep=13,
-                 lowerf=133.3333, upperf=6855.4976, alpha=0.97,
-                 samprate=16000, frate=100, wlen=0.0256,
-                 nfft=512):
+    def __init__(self,
+                 num_filters=40,
+                 num_cepstral_coefficients=13,
+                 lower_frequency=133.3333,
+                 upper_frequency=6855.4976,
+                 preemphasis_coefficient=0.97,
+                 sample_rate=16000,
+                 frame_rate=100,
+                 window_length=0.0256,
+                 fft_size=512):
+        """
+        Initialize Speech Processor for MFCC extraction.
+
+        Parameters:
+            num_filters: Number of mel-scale filters
+            num_cepstral_coefficients: Number of cepstral coefficients to extract
+            lower_frequency: Lower frequency bound in Hz
+            upper_frequency: Upper frequency bound in Hz
+            preemphasis_coefficient: Pre-emphasis filter coefficient (typically 0.97)
+            sample_rate: Audio sample rate in Hz
+            frame_rate: Number of frames per second
+            window_length: Window length in seconds
+            fft_size: FFT size (number of points)
+        """
         # Store parameters
-        self.samprate = samprate
-        self.lowerf = lowerf
-        self.upperf = upperf
-        self.nfft = nfft
-        self.ncep = ncep
-        self.nfilt = nfilt
-        self.frate = frate
-        self.fshift = float(samprate) / frate
+        self.sample_rate = sample_rate
+        self.lower_frequency = lower_frequency
+        self.upper_frequency = upper_frequency
+        self.fft_size = fft_size
+        self.num_cepstral_coefficients = num_cepstral_coefficients
+        self.num_filters = num_filters
+        self.frame_rate = frame_rate
+        self.frame_shift = float(sample_rate) / frame_rate
 
         # Build Hamming window
-        self.wlen = int(wlen * samprate)
-        self.win = np.hamming(self.wlen)
+        self.window_length_samples = int(window_length * sample_rate)
+        self.hamming_window = np.hamming(self.window_length_samples)
 
         # Prior sample for pre-emphasis
-        self.prior = 0
-        self.alpha = alpha
+        self.prior_sample = 0
+        self.preemphasis_coefficient = preemphasis_coefficient
 
         # Build mel filter matrix
-        self.filters = np.zeros((nfft // 2 + 1, nfilt), 'd')
-        dfreq = float(samprate) / nfft
-        if upperf > samprate / 2:
-            raise (Exception,
-                   "Upper frequency %f exceeds Nyquist %f" % (upperf, samprate / 2))
-        melmax = mel(upperf)
-        melmin = mel(lowerf)
-        dmelbw = (melmax - melmin) / (nfilt + 1)
+        self.mel_filters = np.zeros((fft_size // 2 + 1, num_filters), 'd')
+        frequency_resolution = float(sample_rate) / fft_size
+
+        if upper_frequency > sample_rate / 2:
+            raise Exception(
+                "Upper frequency %f exceeds Nyquist %f" % (upper_frequency, sample_rate / 2)
+            )
+
+        mel_max = frequency_to_mel(upper_frequency)
+        mel_min = frequency_to_mel(lower_frequency)
+        mel_bandwidth = (mel_max - mel_min) / (num_filters + 1)
+
         # Filter edges, in Hz
-        filt_edge = melinv(melmin + dmelbw * np.arange(nfilt + 2, dtype='d'))
+        filter_edges = mel_to_frequency(
+            mel_min + mel_bandwidth * np.arange(num_filters + 2, dtype='d')
+        )
 
-        for whichfilt in range(0, nfilt):
+        for filter_index in range(0, num_filters):
             # Filter triangles, in DFT points
-            leftfr = round(filt_edge[whichfilt] / dfreq)
-            centerfr = round(filt_edge[whichfilt + 1] / dfreq)
-            rightfr = round(filt_edge[whichfilt + 2] / dfreq)
-            # For some reason this is calculated in Hz, though I think
-            # it doesn't really matter
-            fwidth = (rightfr - leftfr) * dfreq
-            height = 2. / fwidth
+            left_frequency_bin = round(filter_edges[filter_index] / frequency_resolution)
+            center_frequency_bin = round(filter_edges[filter_index + 1] / frequency_resolution)
+            right_frequency_bin = round(filter_edges[filter_index + 2] / frequency_resolution)
 
-            if centerfr != leftfr:
-                leftslope = height / (centerfr - leftfr)
+            filter_width = (right_frequency_bin - left_frequency_bin) * frequency_resolution
+            triangle_height = 2. / filter_width
+
+            if center_frequency_bin != left_frequency_bin:
+                left_slope = triangle_height / (center_frequency_bin - left_frequency_bin)
             else:
-                leftslope = 0
-            freq = leftfr + 1
-            while freq < centerfr:
-                self.filters[freq, whichfilt] = (freq - leftfr) * leftslope
-                freq = freq + 1
-            if freq == centerfr:  # This is always true
-                self.filters[freq, whichfilt] = height
-                freq = freq + 1
-            if centerfr != rightfr:
-                rightslope = height / (centerfr - rightfr)
-            while freq < rightfr:
-                self.filters[freq, whichfilt] = (freq - rightfr) * rightslope
-                freq = freq + 1
+                left_slope = 0
+
+            frequency_bin = left_frequency_bin + 1
+            while frequency_bin < center_frequency_bin:
+                self.mel_filters[frequency_bin, filter_index] = (
+                        (frequency_bin - left_frequency_bin) * left_slope
+                )
+                frequency_bin = frequency_bin + 1
+
+            if frequency_bin == center_frequency_bin:  # This is always true
+                self.mel_filters[frequency_bin, filter_index] = triangle_height
+                frequency_bin = frequency_bin + 1
+
+            if center_frequency_bin != right_frequency_bin:
+                right_slope = triangle_height / (center_frequency_bin - right_frequency_bin)
+
+            while frequency_bin < right_frequency_bin:
+                self.mel_filters[frequency_bin, filter_index] = (
+                        (frequency_bin - right_frequency_bin) * right_slope
+                )
+                frequency_bin = frequency_bin + 1
 
         # Build DCT matrix
-        self.s2dct = s2dctmat(nfilt, ncep, 1. / nfilt)
-        self.dct = dctmat(nfilt, ncep, np.pi / nfilt)
+        self.sphinx_dct_matrix = sphinx_dct_matrix(
+            num_filters,
+            num_cepstral_coefficients,
+            1. / num_filters
+        )
+        self.dct_matrix = discrete_cosine_transform_matrix(
+            num_filters,
+            num_cepstral_coefficients,
+            np.pi / num_filters
+        )
 
-    def sig2s2mfc(self, sig):
-        nfr = int(len(sig) / self.fshift + 1)
-        mfcc = np.zeros((nfr, self.ncep), 'd')
-        fr = 0
-        while fr < nfr:
-            start = round(fr * self.fshift)
-            end = min(len(sig), start + self.wlen)
-            frame = sig[start:end]
-            if len(frame) < self.wlen:
-                frame = np.resize(frame, self.wlen)
-                frame[self.wlen:] = 0
-            mfcc[fr] = self.frame2s2mfc(frame)
-            fr = fr + 1
-        return mfcc
+    def signal_to_mfcc(self, signal):
+        """Extract MFCC features from audio signal."""
+        num_frames = int(len(signal) / self.frame_shift + 1)
+        mfcc_features = np.zeros((num_frames, self.num_cepstral_coefficients), 'd')
 
-    def sig2logspec(self, sig):
-        nfr = int(len(sig) / self.fshift + 1)
-        mfcc = np.zeros((nfr, self.nfilt), 'd')
-        fr = 0
-        while fr < nfr:
-            start = round(fr * self.fshift)
-            end = min(len(sig), start + self.wlen)
-            frame = sig[start:end]
-            if len(frame) < self.wlen:
-                frame = np.resize(frame, self.wlen)
-                frame[self.wlen:] = 0
-            mfcc[fr] = self.frame2logspec(frame)
-            fr = fr + 1
-        return mfcc
+        for frame_index in range(num_frames):
+            start_sample = round(frame_index * self.frame_shift)
+            end_sample = min(len(signal), start_sample + self.window_length_samples)
+            frame = signal[start_sample:end_sample]
 
-    def pre_emphasis(self, frame):
-        # FIXME: Do this with matrix multiplication
-        outfr = np.empty(len(frame), 'd')
-        outfr[0] = frame[0] - self.alpha * self.prior
-        for i in range(1, len(frame)):
-            outfr[i] = frame[i] - self.alpha * frame[i - 1]
-        self.prior = frame[-1]
-        return outfr
+            if len(frame) < self.window_length_samples:
+                frame = np.resize(frame, self.window_length_samples)
+                frame[self.window_length_samples:] = 0
 
-    def frame2logspec(self, frame):
-        frame = self.pre_emphasis(frame) * self.win
-        fft = np.fft.rfft(frame, self.nfft)
-        # Square of absolute value
-        power = fft.real * fft.real + fft.imag * fft.imag
-        return np.log(np.dot(power, self.filters).clip(1e-5, np.inf))
+            mfcc_features[frame_index] = self.frame_to_mfcc(frame)
 
-    def frame2s2mfc(self, frame):
-        logspec = self.frame2logspec(frame)
-        return np.dot(logspec, self.s2dct.T) / self.nfilt
+        return mfcc_features
 
-    def sig2s2mfc_energy(self, sig, dn):
-        nfr = int(len(sig) / self.fshift + 1)
+    def signal_to_log_spectrum(self, signal):
+        """Extract log mel-spectrum from audio signal."""
+        num_frames = int(len(signal) / self.frame_shift + 1)
+        log_spectrum = np.zeros((num_frames, self.num_filters), 'd')
 
-        mfcc = np.zeros((nfr, self.ncep + 2), 'd')
-        fr = 0
-        while fr < nfr:
-            start = int(round(fr * self.fshift))
-            end = min(len(sig), start + self.wlen)
-            frame = sig[start:end]
-            if len(frame) < self.wlen:
-                frame = np.resize(frame, self.wlen)
-                frame[self.wlen:] = 0
-            mfcc[fr, :-2] = self.frame2s2mfc(frame)
-            mfcc[fr, -2] = math.log(1 + np.mean(np.power(frame.astype(float), 2)))
-            mid = 0.5 * (start + end - 1)
-            mfcc[fr, -1] = mid / self.samprate
+        for frame_index in range(num_frames):
+            start_sample = round(frame_index * self.frame_shift)
+            end_sample = min(len(signal), start_sample + self.window_length_samples)
+            frame = signal[start_sample:end_sample]
 
-            fr = fr + 1
-        return mfcc
+            if len(frame) < self.window_length_samples:
+                frame = np.resize(frame, self.window_length_samples)
+                frame[self.window_length_samples:] = 0
+
+            log_spectrum[frame_index] = self.frame_to_log_spectrum(frame)
+
+        return log_spectrum
+
+    def apply_preemphasis(self, frame):
+        """Apply pre-emphasis filter to a frame."""
+        output_frame = np.empty(len(frame), 'd')
+        output_frame[0] = frame[0] - self.preemphasis_coefficient * self.prior_sample
+
+        for sample_index in range(1, len(frame)):
+            output_frame[sample_index] = (
+                    frame[sample_index] - self.preemphasis_coefficient * frame[sample_index - 1]
+            )
+
+        self.prior_sample = frame[-1]
+        return output_frame
+
+    def frame_to_log_spectrum(self, frame):
+        """Convert a single frame to log mel-spectrum."""
+        frame = self.apply_preemphasis(frame) * self.hamming_window
+        fft_result = np.fft.rfft(frame, self.fft_size)
+
+        # Square of absolute value (power spectrum)
+        power_spectrum = fft_result.real * fft_result.real + fft_result.imag * fft_result.imag
+
+        # Apply mel filters and take logarithm
+        mel_spectrum = np.dot(power_spectrum, self.mel_filters)
+        return np.log(mel_spectrum.clip(1e-5, np.inf))
+
+    def frame_to_mfcc(self, frame):
+        """Convert a single frame to MFCC coefficients."""
+        log_spectrum = self.frame_to_log_spectrum(frame)
+        return np.dot(log_spectrum, self.sphinx_dct_matrix.T) / self.num_filters
+
+    def signal_to_mfcc_with_energy(self, signal, unused_parameter):
+        """
+        Extract MFCC features with energy and timestamp information.
+
+        Returns array with shape (num_frames, num_cepstral_coefficients + 2)
+        where the last two columns are energy and timestamp.
+        """
+        num_frames = int(len(signal) / self.frame_shift + 1)
+        mfcc_with_energy = np.zeros((num_frames, self.num_cepstral_coefficients + 2), 'd')
+
+        for frame_index in range(num_frames):
+            start_sample = int(round(frame_index * self.frame_shift))
+            end_sample = min(len(signal), start_sample + self.window_length_samples)
+            frame = signal[start_sample:end_sample]
+
+            if len(frame) < self.window_length_samples:
+                frame = np.resize(frame, self.window_length_samples)
+                frame[self.window_length_samples:] = 0
+
+            # MFCC coefficients
+            mfcc_with_energy[frame_index, :-2] = self.frame_to_mfcc(frame)
+
+            # Log energy
+            frame_energy = np.mean(np.power(frame.astype(float), 2))
+            mfcc_with_energy[frame_index, -2] = math.log(1 + frame_energy)
+
+            # Timestamp (center of frame in seconds)
+            frame_center = 0.5 * (start_sample + end_sample - 1)
+            mfcc_with_energy[frame_index, -1] = frame_center / self.sample_rate
+
+        return mfcc_with_energy
 
 
 if __name__ == '__main__':
     '''
     python speech_processor.py
     '''
-    processor = SpeechProcessor(frate=20)
+    processor = SpeechProcessor(frame_rate=20)
 
-    root = "./data"
-    train_dir = os.path.join(root, "train")
-    target_dir = os.path.join(root, "processed")
+    root_directory = "./data"
+    training_directory = os.path.join(root_directory, "train")
+    output_directory = os.path.join(root_directory, "processed")
 
-    os.makedirs(target_dir, exist_ok=True)
+    os.makedirs(output_directory, exist_ok=True)
 
     # List all .wav files
-    wav_files = [
-        f for f in os.listdir(train_dir)
-        if f.lower().endswith(".wav")
+    wav_filenames = [
+        filename for filename in os.listdir(training_directory)
+        if filename.lower().endswith(".wav")
     ]
 
-    for filename in wav_files:
-        wav_path = os.path.join(train_dir, filename)
+    for filename in wav_filenames:
+        input_path = os.path.join(training_directory, filename)
 
         # Load waveform
-        wav, fs = librosa.load(wav_path, sr=16000)
+        waveform, sampling_rate = librosa.load(input_path, sr=16000)
 
-        # MFCC extraction
-        mfcc = processor.sig2s2mfc_energy(wav, None)
+        # MFCC extraction with energy
+        mfcc_features = processor.signal_to_mfcc_with_energy(waveform, None)
 
-        # Remove last two columns
-        mfcc_out = mfcc[:, :-2]
+        # Remove last two columns (energy and timestamp)
+        mfcc_output = mfcc_features[:, :-2]
 
-        # Save
-        out_path = os.path.join(target_dir, filename.replace(".wav", ".npz"))
-        np.savez_compressed(out_path, mfcc=mfcc_out)
+        # Save compressed
+        output_path = os.path.join(output_directory, filename.replace(".wav", ".npz"))
+        np.savez_compressed(output_path, mfcc=mfcc_output)
 
-        print(f"Processed: {filename} -> {out_path}")
+        print(f"Processed: {filename} -> {output_path}")

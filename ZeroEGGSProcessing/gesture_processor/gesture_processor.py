@@ -11,9 +11,6 @@ import os
 
 os.environ['KMP_DUPLICATE_LIB_OK'] = 'True'
 
-# [sys.path.append(i) for i in ['.', '..', '../ubisoft-laforge-ZeroEGGS/ZEGGS']]
-
-
 class GestureProcessor:
     """
     A class for processing gesture animation data from BVH files.
@@ -263,7 +260,7 @@ class GestureProcessor:
         lrot[:, -14] = np.zeros_like(lrot[:, -14])  # RightToeBase
         return lrot
 
-    def batch_process(self, input_dir, output_dir, subfolder='20fps'):
+    def batch_process(self, input_dir, output_dir, subfolder='train'):
         """
         Batch process multiple BVH files.
 
@@ -299,15 +296,23 @@ class GestureProcessor:
 
 if __name__ == '__main__':
     '''
-    python process_zeggs_bvh.py
+    python gesture_processor.py
     '''
     processor = GestureProcessor(fps=60)
+    data_files = "./data/"
+    output_dir = os.path.join(data_files, 'processed')
 
-    animation_file = "data/"
-    output_dir = os.path.join(animation_file, 'processed')
+    # processor.batch_process(
+    #     input_dir=data_files,
+    #     output_dir=output_dir,
+    #     subfolder='train'
+    # )
 
-    processor.batch_process(
-        input_dir=animation_file,
-        output_dir=output_dir,
-        subfolder='20fps'
-    )
+    sample_animation_file = "data/train/001_Neutral_0_x_1_0.bvh"
+    all_poses, anim_data_parents, dt, anim_data_order, njoints = processor.preprocess_animation(sample_animation_file)
+
+    print("all_poses", np.shape(all_poses))
+    print("anim_data_parents", anim_data_parents)
+    print("dt", dt)
+    print("anim_data_order", anim_data_order)
+    print("njoints", njoints)

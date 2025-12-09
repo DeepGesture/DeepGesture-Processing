@@ -1,24 +1,23 @@
-import numpy
-import numpy.fft
+import numpy as np
 import math
 import librosa
 import os
 
 
 def mel(f):
-    return 2595. * numpy.log10(1. + f / 700.)
+    return 2595. * np.log10(1. + f / 700.)
 
 
 def melinv(m):
-    return 700. * (numpy.power(10., m / 2595.) - 1.)
+    return 700. * (np.power(10., m / 2595.) - 1.)
 
 
 def s2dctmat(nfilt, ncep, freqstep):
     """Return the 'legacy' not-quite-DCT matrix used by Sphinx"""
-    melcos = numpy.empty((ncep, nfilt), 'double')
+    melcos = np.empty((ncep, nfilt), 'double')
     for i in range(0, ncep):
-        freq = numpy.pi * float(i) / nfilt
-        melcos[i] = numpy.cos(freq * numpy.arange(0.5, float(nfilt) + 0.5, 1.0, 'double'))
+        freq = np.pi * float(i) / nfilt
+        melcos[i] = np.cos(freq * np.arange(0.5, float(nfilt) + 0.5, 1.0, 'double'))
     melcos[:, 0] = melcos[:, 0] * 0.5
     return melcos
 
@@ -28,53 +27,53 @@ def logspec2s2mfc(logspec, ncep=13):
     Sphinx transform"""
     nframes, nfilt = logspec.shape
     melcos = s2dctmat(nfilt, ncep, 1. / nfilt)
-    return numpy.dot(logspec, melcos.T) / nfilt
+    return np.dot(logspec, melcos.T) / nfilt
 
 
 def dctmat(N, K, freqstep, orthogonalize=True):
     """Return the orthogonal DCT-II/DCT-III matrix of size NxK.
     For computing or inverting MFCCs, N is the number of
     log-power-spectrum bins while K is the number of cepstra."""
-    cosmat = numpy.zeros((N, K), 'double')
+    cosmat = np.zeros((N, K), 'double')
     for n in range(0, N):
         for k in range(0, K):
-            cosmat[n, k] = numpy.cos(freqstep * (n + 0.5) * k)
+            cosmat[n, k] = np.cos(freqstep * (n + 0.5) * k)
     if orthogonalize:
-        cosmat[:, 0] = cosmat[:, 0] * 1. / numpy.sqrt(2)
+        cosmat[:, 0] = cosmat[:, 0] * 1. / np.sqrt(2)
     return cosmat
 
 
 def dct(input, K=13):
     """Convert log-power-spectrum to MFCC using the orthogonal DCT-II"""
     nframes, N = input.shape
-    freqstep = numpy.pi / N
+    freqstep = np.pi / N
     cosmat = dctmat(N, K, freqstep)
-    return numpy.dot(input, cosmat) * numpy.sqrt(2.0 / N)
+    return np.dot(input, cosmat) * np.sqrt(2.0 / N)
 
 
 def dct2(input, K=13):
     """Convert log-power-spectrum to MFCC using the normalized DCT-II"""
     nframes, N = input.shape
-    freqstep = numpy.pi / N
+    freqstep = np.pi / N
     cosmat = dctmat(N, K, freqstep, False)
-    return numpy.dot(input, cosmat) * (2.0 / N)
+    return np.dot(input, cosmat) * (2.0 / N)
 
 
 def idct(input, K=40):
     """Convert MFCC to log-power-spectrum using the orthogonal DCT-III"""
     nframes, N = input.shape
-    freqstep = numpy.pi / K
+    freqstep = np.pi / K
     cosmat = dctmat(K, N, freqstep).T
-    return numpy.dot(input, cosmat) * numpy.sqrt(2.0 / K)
+    return np.dot(input, cosmat) * np.sqrt(2.0 / K)
 
 
 def dct3(input, K=40):
     """Convert MFCC to log-power-spectrum using the unnormalized DCT-III"""
     nframes, N = input.shape
-    freqstep = numpy.pi / K
+    freqstep = np.pi / K
     cosmat = dctmat(K, N, freqstep, False)
     cosmat[:, 0] = cosmat[:, 0] * 0.5
-    return numpy.dot(input, cosmat.T)
+    return np.dot(input, cosmat.T)
 
 
 class SpeechProcessor(object):
@@ -94,14 +93,14 @@ class SpeechProcessor(object):
 
         # Build Hamming window
         self.wlen = int(wlen * samprate)
-        self.win = numpy.hamming(self.wlen)
+        self.win = np.hamming(self.wlen)
 
         # Prior sample for pre-emphasis
         self.prior = 0
         self.alpha = alpha
 
         # Build mel filter matrix
-        self.filters = numpy.zeros((nfft // 2 + 1, nfilt), 'd')
+        self.filters = np.zeros((nfft // 2 + 1, nfilt), 'd')
         dfreq = float(samprate) / nfft
         if upperf > samprate / 2:
             raise (Exception,
@@ -110,7 +109,7 @@ class SpeechProcessor(object):
         melmin = mel(lowerf)
         dmelbw = (melmax - melmin) / (nfilt + 1)
         # Filter edges, in Hz
-        filt_edge = melinv(melmin + dmelbw * numpy.arange(nfilt + 2, dtype='d'))
+        filt_edge = melinv(melmin + dmelbw * np.arange(nfilt + 2, dtype='d'))
 
         for whichfilt in range(0, nfilt):
             # Filter triangles, in DFT points
@@ -141,18 +140,18 @@ class SpeechProcessor(object):
 
         # Build DCT matrix
         self.s2dct = s2dctmat(nfilt, ncep, 1. / nfilt)
-        self.dct = dctmat(nfilt, ncep, numpy.pi / nfilt)
+        self.dct = dctmat(nfilt, ncep, np.pi / nfilt)
 
     def sig2s2mfc(self, sig):
         nfr = int(len(sig) / self.fshift + 1)
-        mfcc = numpy.zeros((nfr, self.ncep), 'd')
+        mfcc = np.zeros((nfr, self.ncep), 'd')
         fr = 0
         while fr < nfr:
             start = round(fr * self.fshift)
             end = min(len(sig), start + self.wlen)
             frame = sig[start:end]
             if len(frame) < self.wlen:
-                frame = numpy.resize(frame, self.wlen)
+                frame = np.resize(frame, self.wlen)
                 frame[self.wlen:] = 0
             mfcc[fr] = self.frame2s2mfc(frame)
             fr = fr + 1
@@ -160,14 +159,14 @@ class SpeechProcessor(object):
 
     def sig2logspec(self, sig):
         nfr = int(len(sig) / self.fshift + 1)
-        mfcc = numpy.zeros((nfr, self.nfilt), 'd')
+        mfcc = np.zeros((nfr, self.nfilt), 'd')
         fr = 0
         while fr < nfr:
             start = round(fr * self.fshift)
             end = min(len(sig), start + self.wlen)
             frame = sig[start:end]
             if len(frame) < self.wlen:
-                frame = numpy.resize(frame, self.wlen)
+                frame = np.resize(frame, self.wlen)
                 frame[self.wlen:] = 0
             mfcc[fr] = self.frame2logspec(frame)
             fr = fr + 1
@@ -175,7 +174,7 @@ class SpeechProcessor(object):
 
     def pre_emphasis(self, frame):
         # FIXME: Do this with matrix multiplication
-        outfr = numpy.empty(len(frame), 'd')
+        outfr = np.empty(len(frame), 'd')
         outfr[0] = frame[0] - self.alpha * self.prior
         for i in range(1, len(frame)):
             outfr[i] = frame[i] - self.alpha * frame[i - 1]
@@ -184,29 +183,29 @@ class SpeechProcessor(object):
 
     def frame2logspec(self, frame):
         frame = self.pre_emphasis(frame) * self.win
-        fft = numpy.fft.rfft(frame, self.nfft)
+        fft = np.fft.rfft(frame, self.nfft)
         # Square of absolute value
         power = fft.real * fft.real + fft.imag * fft.imag
-        return numpy.log(numpy.dot(power, self.filters).clip(1e-5, numpy.inf))
+        return np.log(np.dot(power, self.filters).clip(1e-5, np.inf))
 
     def frame2s2mfc(self, frame):
         logspec = self.frame2logspec(frame)
-        return numpy.dot(logspec, self.s2dct.T) / self.nfilt
+        return np.dot(logspec, self.s2dct.T) / self.nfilt
 
     def sig2s2mfc_energy(self, sig, dn):
         nfr = int(len(sig) / self.fshift + 1)
 
-        mfcc = numpy.zeros((nfr, self.ncep + 2), 'd')
+        mfcc = np.zeros((nfr, self.ncep + 2), 'd')
         fr = 0
         while fr < nfr:
             start = int(round(fr * self.fshift))
             end = min(len(sig), start + self.wlen)
             frame = sig[start:end]
             if len(frame) < self.wlen:
-                frame = numpy.resize(frame, self.wlen)
+                frame = np.resize(frame, self.wlen)
                 frame[self.wlen:] = 0
             mfcc[fr, :-2] = self.frame2s2mfc(frame)
-            mfcc[fr, -2] = math.log(1 + numpy.mean(numpy.power(frame.astype(float), 2)))
+            mfcc[fr, -2] = math.log(1 + np.mean(np.power(frame.astype(float), 2)))
             mid = 0.5 * (start + end - 1)
             mfcc[fr, -1] = mid / self.samprate
 
@@ -218,16 +217,34 @@ if __name__ == '__main__':
     '''
     python speech_processor.py
     '''
-    obj = SpeechProcessor(frate=20)  # 60 -> 20
-    root = './'
-    target_path = 'processed'
-    if not os.path.exists(os.path.join(root, target_path)):
-        os.mkdir(os.path.join(root, target_path))
+    processor = SpeechProcessor(frate=20)
 
-    for item in os.listdir(os.path.join(root, 'audio_normalized')):
-        print(item)
-        wav_path = os.path.join(root, 'Audio_normalized', item)
-        wav, fs = librosa.load(wav_path, sr=16000)  # 2117849 / 16000 = 132.3655625
-        mfcc = obj.sig2s2mfc_energy(wav, None)  # (13237, 15) with -1:1.275、2.275、3.375...
-        print(mfcc[:, :-2].shape)  # -1 -> -2
-        numpy.savez_compressed(os.path.join(root, target_path, item[:-4] + '.npz'), mfcc=mfcc[:, :-2])
+    root = "./data"
+    train_dir = os.path.join(root, "train")
+    target_dir = os.path.join(root, "processed")
+
+    os.makedirs(target_dir, exist_ok=True)
+
+    # List all .wav files
+    wav_files = [
+        f for f in os.listdir(train_dir)
+        if f.lower().endswith(".wav")
+    ]
+
+    for filename in wav_files:
+        wav_path = os.path.join(train_dir, filename)
+
+        # Load waveform
+        wav, fs = librosa.load(wav_path, sr=16000)
+
+        # MFCC extraction
+        mfcc = processor.sig2s2mfc_energy(wav, None)
+
+        # Remove last two columns
+        mfcc_out = mfcc[:, :-2]
+
+        # Save
+        out_path = os.path.join(target_dir, filename.replace(".wav", ".npz"))
+        np.savez_compressed(out_path, mfcc=mfcc_out)
+
+        print(f"Processed: {filename} -> {out_path}")

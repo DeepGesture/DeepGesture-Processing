@@ -21,14 +21,18 @@ def xform_fk_vel(lxform, lpos, lvrt, lvel, parents):
 
 
 def xform_orthogonalize_from_xy(xy, eps=1e-10):
-    xaxis = xy[..., 0:1, :]
-    zaxis = torch.cross(xaxis, xy[..., 1:2, :])
-    yaxis = torch.cross(zaxis, xaxis)
+    # xy: (..., 2, 3)
 
-    output = torch.cat([
-        xaxis / (torch.norm(xaxis, 2, dim=-1)[..., None] + eps),
-        yaxis / (torch.norm(yaxis, 2, dim=-1)[..., None] + eps),
-        zaxis / (torch.norm(zaxis, 2, dim=-1)[..., None] + eps)
-    ], dim=-2)
+    xaxis = xy[..., 0:1, :]                     # (..., 1, 3)
+    y_hint = xy[..., 1:2, :]                    # (..., 1, 3)
 
+    zaxis = torch.linalg.cross(xaxis, y_hint, dim=-1)
+    yaxis = torch.linalg.cross(zaxis, xaxis, dim=-1)
+
+    xaxis = xaxis / (torch.norm(xaxis, dim=-1, keepdim=True) + eps)
+    yaxis = yaxis / (torch.norm(yaxis, dim=-1, keepdim=True) + eps)
+    zaxis = zaxis / (torch.norm(zaxis, dim=-1, keepdim=True) + eps)
+
+    output = torch.cat([xaxis, yaxis, zaxis], dim=-2)
     return xform_transpose(output)
+

@@ -168,7 +168,7 @@ if __name__ == '__main__':
     from easydict import EasyDict
     from argparse import ArgumentParser
 
-    parser = ArgumentParser(description='DiffuseStyleGesture')
+    parser = ArgumentParser(description='DeepGesture-Processing')
     parser.add_argument('--config', default='./configs/OHGesture.yml')
     parser.add_argument('--gpu', type=str, default='cuda:0')
     parser.add_argument('--remove_if_exist', required=False, type=bool, default=True)
